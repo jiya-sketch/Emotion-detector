@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Emotion Visualizer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body {
+    background: #0b0c10;
+    color: #f2f2f2;
+    font-family: 'Poppins', sans-serif;
+    text-align: center;
+    margin: 0;
+  }
+  h1 {
+    margin-top: 20px;
+    color: #e3b7ff;
+  }
+  video, canvas {
+    width: 80%;
+    max-width: 700px;
+    border-radius: 12px;
+    margin-top: 20px;
+  }
+  #emotionDesc {
+    margin-top: 15px;
+    font-size: 1.2rem;
+    color: #c1ffc1;
+  }
+  #chart {
+    width: 80%;
+    max-width: 600px;
+    margin: 15px auto;
+  }
+  button {
+    margin-top: 20px;
+    padding: 10px 25px;
+    border: none;
+    border-radius: 8px;
+    background-color: #e3b7ff;
+    color: #0b0c10;
+    cursor: pointer;
+    font-weight: bold;
+  }
+</style>
+</head>
+<body>
+  <h1>🎭 Real-Time Emotion Visualizer</h1>
+  <button id="startBtn">Start Camera</button>
+  <div>
+    <video id="video" autoplay muted playsinline></video>
+    <canvas id="canvas"></canvas>
+  </div>
+  <div id="emotionDesc">Waiting for emotion data...</div>
+  <div id="chart"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const emotionDesc = document.getElementById('emotionDesc');
+    const chartDiv = document.getElementById('chart');
+    let emotionChart;
+
+    const MODEL_URL = 'models';
+
+    async function loadModels() {
+      await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+      await faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL);
+      console.log("✅ Models Loaded");
+    }
+
+    async function startCamera() {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: {} });
+      video.srcObject = stream;
+      video.play();
+      analyze();
+    }
+
+    function describeEmotion(emotion) {
+      const messages = {
+        happy: "You're radiating joy 🌞",
+        sad: "Feeling low? Take a deep breath 💙",
+        angry: "Frustration shows — calm your storm 🔥",
+        surprised: "Something unexpected? 👀",
+        disgusted: "Hmm… something’s not quite right 😣",
+        fearful: "Don’t worry — you’re safe 🫶",
+        neutral: "Peaceful and calm — balanced mind 🌿"
+      };
+      return messages[emotion] || "Emotion unclear 🤔";
+    }
+
+    async function analyze() {
+      const options = new faceapi.TinyFaceDetectorOptions();
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+
+      setInterval(async () => {
+        const result = await faceapi
+          .detectSingleFace(video, options)
+          .withFaceExpressions();
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if (!result) {
+          emotionDesc.textContent = "No face detected...";
+          return;
+        }
+
+        const { x, y, width, height } = result.detection.box;
+        const expressions = result.expressions;
+        const topEmotion = Object.entries(expressions)
+          .reduce((a, b) => a[1] > b[1] ? a : b)[0];
+
+        // Draw bounding box
+        ctx.strokeStyle = "#e3b7ff";
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x, y, width, height);
+        ctx.font = "20px Poppins";
+        ctx.fillStyle = "#fff";
+        ctx.fillText(topEmotion, x, y - 10);
+
+        // Update emotion description
+        emotionDesc.textContent = describeEmotion(topEmotion);
+
+        // Update chart
+        const labels = Object.keys(expressions);
+        const values = Object.values(expressions).map(v => (v * 100).toFixed(1));
+
+        if (!emotionChart) {
+          const ctxChart = document.createElement('canvas');
+          chartDiv.innerHTML = "";
+          chartDiv.appendChild(ctxChart);
+          emotionChart = new Chart(ctxChart, {
+            type: 'bar',
+            data: {
+              labels,
+              datasets: [{
+                label: 'Emotion Probability (%)',
+                data: values,
+                backgroundColor: '#e3b7ff',
+                borderRadius: 10
+              }]
+            },
+            options: {
+              scales: { y: { beginAtZero: true, max: 100 } },
+              plugins: { legend: { display: false } }
+            }
+          });
+        } else {
+          emotionChart.data.datasets[0].data = values;
+          emotionChart.update();
+        }
+      }, 200);
+    }
+
+    document.getElementById('startBtn').onclick = async () => {
+      await loadModels();
+      startCamera();
+    };
+  </script>
+</body>
+</html>
